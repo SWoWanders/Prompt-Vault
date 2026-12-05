@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.swowanders.promptvault",
+  "appName": "Prompt Vault",
+  "webDir": "www",
+  "backgroundColor": "#121016",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -10,6 +10,8 @@
     --bg:#121016; --panel:#1b1821; --panel2:#231f2b; --line:#332d3d; --text:#efeaf5; --dim:#9a91a8;
     --accent:#c792ff; --accent2:#7ee0c3; --gold:#ffcf5c; --danger:#ff7a7a;
     --f-Subject:#7ec8ff; --f-Style:#c792ff; --f-Mood:#ffb36b; --f-Shot:#7ee0c3; --f-Platform:#ff8fb8; --f-Aspect:#d6d06b; --f-Tag:#b8b0c6;
+    --f-Medium:#c792ff; --f-Movement:#f2a0e0; --f-Photo:#7ee0c3; --f-Lighting:#ffb36b; --f-Color:#ff9f8a; --f-Composition:#d6d06b;
+    --f-Genre:#ff8fb8; --f-Tempo:#7ec8ff; --f-Vibe:#ffb36b; --f-Instrument:#7ee0c3; --f-Vocals:#c792ff; --f-Structure:#d6d06b; --f-Music:#ff9f8a; --f-Mix:#9fd8ff;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -161,58 +163,309 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ================= CATEGORY RULES (local keyword matching, no AI) =================
-const FACETS = ['Subject','Style','Mood','Shot','Platform','Aspect','Tag'];
-const FACET_LABEL = {Subject:'Subject',Style:'Style',Mood:'Mood & Light',Shot:'Camera',Platform:'Platform',Aspect:'Aspect',Tag:'My tags'};
+// Seven core groups for image prompts (+ Platform and the user's own tags)
+const IMAGE_FACETS = ['Medium','Movement','Photo','Lighting','Color','Composition'];
+const MUSIC_FACETS = ['Genre','Tempo','Vibe','Instrument','Vocals','Structure','Mix'];
+const FACETS = ['Subject', ...IMAGE_FACETS, ...MUSIC_FACETS, 'Platform', 'Tag'];
+const FACET_LABEL = {Subject:'Subject & action',Medium:'Medium & format',Movement:'Art movements & aesthetics',Photo:'Photography & camera',
+  Lighting:'Lighting & atmosphere',Color:'Colour & material',Composition:'Composition, text & ratio',
+  Genre:'Genre',Tempo:'Tempo & rhythm',Vibe:'Mood & atmosphere',Instrument:'Instrumentation',Vocals:'Vocal textures & delivery',Structure:'Song structure & transitions',Mix:'Audio quality & mix',Platform:'Platform',Tag:'My tags'};
 const RULES = {
+  // 1. SUBJECT & ACTION — main figure/object, pose, wardrobe, expression, props, setting
   Subject: {
-    'People & Portraits': ['portrait','woman','women','man','men','girl','boy','person','people','face','child','kid','elderly','old man','old woman','model','headshot','selfie','couple','family','warrior','knight','queen','king','princess','prince','soldier','samurai','geisha','dancer','musician','character'],
-    'Animals': ['cat','kitten','dog','puppy','bird','horse','fox','wolf','owl','lion','tiger','bear','deer','rabbit','bunny','fish','whale','octopus','animal','animals','butterfly','insect','frog','elephant','monkey','raccoon','squirrel','crow','raven'],
+    'People & Portraits': ['portrait','woman','women','man','men','girl','boy','person','people','face','child','kid','elderly','old man','old woman','model','headshot','selfie','couple','family','warrior','knight','queen','king','princess','prince','soldier','samurai','geisha','dancer','musician','character','fruit seller','vendor','merchant'],
+    'Animals': ['cat','kitten','dog','puppy','bird','bluebird','horse','fox','wolf','owl','lion','tiger','bear','deer','rabbit','bunny','fish','whale','octopus','animal','animals','butterfly','insect','frog','elephant','monkey','raccoon','squirrel','crow','raven'],
     'Landscapes & Nature': ['landscape','mountain','mountains','forest','woods','ocean','sea','lake','river','desert','fields','wheat field','flower field','grassy field','valley','waterfall','beach','meadow','canyon','island','glacier','jungle','nature','hills','countryside','garden','flowers','flower','tree','trees','cliff','coast','sky','clouds'],
-    'City & Architecture': ['city','cityscape','street','streets','building','buildings','architecture','skyline','interior','room','house','cathedral','church','bridge','alley','urban','cafe','café','tower','library','train station','subway','downtown','apartment','shop','storefront','ruins','temple'],
-    'Food & Drink': ['food','dish','meal','cake','coffee','tea','cocktail','wine','dessert','bread','pizza','burger','sushi','fruit','breakfast','restaurant','pastry','chocolate','soup'],
+    'City & Architecture': ['city','cityscape','street','streets','building','buildings','architecture','skyline','interior','room','living room','house','cathedral','church','bridge','alley','urban','cafe','café','tower','library','train station','subway','downtown','apartment','shop','storefront','market','ruins','temple'],
+    'Food & Drink': ['food','dish','meal','cake','coffee','tea','cocktail','wine','dessert','bread','pizza','burger','sushi','fruit','oranges','pineapple','breakfast','restaurant','pastry','chocolate','soup'],
     'Vehicles': ['car','cars','truck','motorcycle','bike','bicycle','train','airplane','plane','ship','boat','sailboat','bus','tram','vehicle','race car','van'],
     'Fantasy': ['fantasy','dragon','wizard','witch','elf','elves','fairy','faerie','magic','magical','mythical','enchanted','sorcerer','unicorn','goblin','troll','castle','spell','mermaid','phoenix','griffin','dungeon','lich','necromancer'],
-    'Sci-Fi & Space': ['sci-fi','scifi','science fiction','spaceship','starship','robot','robots','cyberpunk','futuristic','alien','android','cyborg','mech','space','planet','galaxy','nebula','astronaut','space station','dystopian','hologram','spacecraft','moon','stars','cosmic'],
+    'Sci-Fi & Space': ['sci-fi','scifi','science fiction','spaceship','starship','robot','robots','futuristic','alien','android','cyborg','mech','space','planet','galaxy','nebula','astronaut','space station','dystopian','hologram','spacecraft','moon','stars','cosmic'],
     'Horror': ['horror','creepy','monster','zombie','ghost','haunted','skull','skeleton','demon','eldritch','lovecraftian','abomination','blood','vampire'],
-    'Objects & Products': ['product','bottle','perfume','sneaker','sneakers','watch','still life','jewelry','ring','packaging','mockup','logo','poster','lamp','chair','furniture','toy','book cover','vase'],
-    'Abstract & Patterns': ['abstract','pattern','fractal','geometric','texture','seamless','tessellation','kaleidoscope','shapes','gradient','swirl','mandala','wallpaper'],
+    'Objects & Products': ['product','product shot','bottle','perfume','sneaker','sneakers','watch','still life','jewelry','ring','packaging','logo','lamp','chair','furniture','toy','book cover','vase','crates','wooden crates'],
+    'Abstract & Patterns': ['abstract','pattern','fractal','geometric','texture','seamless','tessellation','kaleidoscope','shapes','swirl','mandala','wallpaper'],
+    'Action & Pose': ['running','jumping','leaping','dancing','flying','falling','fighting','walking','sitting','standing','kneeling','reaching','holding','arranging','pose','posing','dynamic pose','action shot','in motion','mid-air','mid-stride'],
+    'Wardrobe & Clothing': ['wearing','dressed in','dress','gown','suit','jacket','coat','outfit','costume','uniform','armor','armour','hat','hoodie','kimono','scarf','boots','apron'],
+    'Expression': ['smiling','smile','laughing','crying','tears','frowning','scowling','surprised','shocked','angry','pensive','contemplative','serene expression','facial expression','expression','grinning','wistful'],
+    'Props': ['props','prop','holding a','carrying','basket','umbrella','lantern','sword','staff','book','cup','mug','guitar','camera'],
+    'Character sheet': ['character sheet','character turnaround','turnaround','model sheet','reference sheet','expression sheet'],
+    'Product mockup': ['product mockup','mockup','mock-up','packaging mockup','label mockup'],
     'Music': ['music','song','songs','music track','instrumental','bpm','tempo','beat','beats','vocals','vocal','vocalist','singer','chorus','verse','[verse]','[chorus]','[intro]','[outro]','[bridge]','lyrics','melody','melodic','harmony','riff','bassline','bass line','drum loop','808','synth','synths','synthesizer','sampled','key of','major key','minor key','genre','lo-fi','lofi','hip hop','hip-hop','trap','house music','techno','edm','dubstep','drum and bass','jazz','blues','funk','soul','r&b','reggae','folk','country music','indie rock','rock song','punk','metal','ambient music','orchestral','soundtrack','score','chiptune','chillwave','acoustic','ballad','anthem','duet','a cappella','mixing','mastered','reverb','groove'],
   },
-  Style: {
-    'Photorealistic': ['photo','photograph','photography','photorealistic','realistic','hyperrealistic','hyper-realistic','35mm','50mm','85mm','dslr','canon','nikon','sony','leica','fujifilm','kodak','portra','f/1.4','f/1.8','f/2.8','bokeh','raw photo','8k','4k','film grain','shot on'],
-    'Cinematic': ['cinematic','film still','movie still','movie','anamorphic','blockbuster','imax','wes anderson','kubrick','color grading','letterbox'],
-    'Anime & Manga': ['anime','manga','studio ghibli','ghibli','makoto shinkai','cel shaded','cel-shaded','chibi','niji','kawaii'],
-    'Illustration & Cartoon': ['illustration','illustrated','comic','comic book','cartoon','children\'s book','storybook','vector','flat design','flat illustration','graphic novel','sticker','pixar','disney','editorial illustration','risograph'],
-    'Painting': ['oil painting','painting','painted','watercolor','watercolour','acrylic','gouache','impressionist','impressionism','brushstrokes','brush strokes','canvas','fresco','van gogh','monet','rembrandt','renaissance','baroque','tempera','plein air'],
-    'Drawing & Print': ['sketch','pencil','charcoal','ink','line art','lineart','linocut','woodcut','etching','engraving','pen and ink','crosshatch','crosshatching','blueprint','technical drawing','stippling'],
-    '3D & CGI': ['3d','3d render','render','rendered','octane','unreal engine','blender','cgi','isometric','clay','claymation','low poly','voxel','c4d','cinema 4d','ray tracing','subsurface'],
-    'Pixel & Retro': ['pixel art','pixel','8-bit','8 bit','16-bit','16 bit','retro','vaporwave','synthwave','80s','1980s','70s','1970s','90s','vintage','polaroid','vhs','crt','c64','commodore','sega','nes'],
-    'Concept & Digital Art': ['concept art','matte painting','artstation','digital art','digital painting','trending on artstation','greg rutkowski','splash art','key art','character design'],
-    'Surreal & Dreamlike': ['surreal','surrealism','dreamlike','dali','magritte','psychedelic','trippy','otherworldly','impossible'],
-    'Minimal & Graphic': ['minimal','minimalist','minimalism','clean','simple background','negative space','bauhaus','swiss design','line drawing','monoline'],
+  // 2. MEDIUM & OUTPUT FORMAT (includes Zapier's Medium list)
+  Medium: {
+    'Photograph': ['photo','photograph','photography','photographic','photorealistic','realistic','hyperreal','hyperrealistic','hyper-realistic','hyperreal photograph','dslr','raw photo','shot on'],
+    'Cinematic still': ['cinematic','film still','movie still','anamorphic','blockbuster','imax','wes anderson','kubrick','color grading','colour grading','letterbox'],
+    'Digital painting': ['digital painting','digital art','matte painting','artstation','trending on artstation','splash art','key art'],
+    'Concept art': ['concept art','concept art sheet','character design','environment design','concept sheet'],
+    '3D render': ['3d','3d render','render','rendered','octane','unreal engine','blender','cgi','low poly','voxel','c4d','cinema 4d','ray tracing','subsurface','claymation','clay render'],
+    'Anime & Manga': ['anime','manga','studio ghibli','ghibli','makoto shinkai','cel shaded','cel-shaded','chibi','niji'],
+    'Illustration & Cartoon': ['illustration','illustrated','comic','comic book','cartoon','children\'s book','storybook','vector','flat design','flat illustration','graphic novel','sticker','pixar','disney','editorial illustration'],
+    'Painting': ['painting','painted','acrylic','gouache','brushstrokes','brush strokes','canvas','fresco','tempera','plein air'],
+    'Oil painting': ['oil painting','oil on canvas','oil paint'],
+    'Watercolor': ['watercolor','watercolour','watercolors','watercolours'],
+    'Ink wash': ['ink wash','sumi-e','sumi e','sumie'],
+    'Drawing & Sketch': ['sketch','pencil','pencil drawing','ink','line art','lineart','pen and ink','crosshatch','crosshatching','stippling','technical drawing','blueprint'],
+    'Charcoal': ['charcoal','charcoal drawing'],
+    'Marker illustration': ['marker illustration','marker drawing','marker art','alcohol markers','copic'],
+    'Linocut & Woodcut': ['linocut','lino cut','lino print','woodcut','woodblock','woodblock print','etching','engraving'],
+    'Risograph': ['risograph','riso print','riso'],
+    'Stencil': ['stencil','stencilled','stenciled'],
+    'Graffiti': ['graffiti','street art','spray paint','spray-painted'],
+    'Papercraft': ['papercraft','paper craft','paper cut','papercut','paper-cut','cut paper'],
+    'Quilling': ['quilling','quilled paper'],
+    'Collage': ['collage','mixed media collage'],
+    'Mosaic': ['mosaic','tile mosaic'],
+    'Pixel art': ['pixel art','pixel','8-bit','8 bit','16-bit','16 bit','c64','commodore','sega','nes'],
+    'UI mockup': ['ui mockup','ui design','app screen','app ui','user interface','wireframe','dashboard ui','web design','landing page'],
+    'Map & Diagram': ['transit map','subway map','metro map','map','infographic','diagram','cutaway diagram'],
   },
-  Mood: {
-    'Golden Hour & Sunset': ['golden hour','sunset','sunrise','dusk','dawn','warm light','magic hour'],
-    'Night': ['night','nighttime','midnight','moonlight','moonlit','starry','stars','city lights'],
-    'Dark & Moody': ['dark','moody','gloomy','noir','eerie','ominous','gothic','melancholy','melancholic','brooding','shadowy','grim','bleak','foreboding'],
-    'Bright & Cheerful': ['bright','cheerful','happy','vibrant','colorful','colourful','playful','whimsical','cute','joyful','sunny','pastel','candy'],
-    'Neon & Glow': ['neon','glowing','glow','bioluminescent','fluorescent','led','luminous','light trails'],
-    'Dramatic Lighting': ['dramatic lighting','dramatic','rim light','rim lighting','chiaroscuro','volumetric','volumetric lighting','god rays','backlit','backlighting','high contrast','spotlight','studio lighting','rembrandt lighting'],
-    'Soft & Serene': ['soft','soft light','soft lighting','serene','calm','peaceful','tranquil','dreamy','misty','mist','foggy','fog','hazy','ethereal','gentle','cozy','cosy'],
+  // 3. ART MOVEMENTS & AESTHETICS
+  Movement: {
+    'Art Deco': ['art deco','art-deco','deco'],
+    'Art Nouveau': ['art nouveau','art-nouveau','mucha'],
+    'Bauhaus': ['bauhaus'],
+    'Baroque': ['baroque','rococo'],
+    'Brutalism': ['brutalism','brutalist'],
+    'Impressionism': ['impressionism','impressionist','monet','renoir'],
+    'Post-Impressionism': ['post-impressionism','post-impressionist','van gogh','cezanne','gauguin'],
+    'Renaissance': ['renaissance','da vinci','rembrandt','vermeer','old masters'],
+    'Cyberpunk': ['cyberpunk','cyber punk'],
+    'Solarpunk': ['solarpunk','solar punk'],
+    'Steampunk': ['steampunk','steam punk','clockwork','victorian machinery'],
+    'Afrofuturism': ['afrofuturism','afrofuturist','afro-futurism'],
+    'Kawaii': ['kawaii'],
+    'Noir': ['noir','film noir','neo-noir'],
+    'Lowbrow': ['lowbrow','pop surrealism'],
+    'Surrealism': ['surreal','surrealism','surrealist','dreamlike','dali','magritte','otherworldly','impossible'],
+    'Psychedelic': ['psychedelic','trippy'],
+    'Pop art': ['pop art','warhol','lichtenstein','ben-day dots','benday dots'],
+    'Minimalism': ['minimal','minimalist','minimalism','swiss design','monoline'],
+    'Ukiyo-e': ['ukiyo-e','ukiyo e','hokusai','hiroshige'],
+    'Gothic': ['gothic','goth'],
+    'Vaporwave & Synthwave': ['vaporwave','synthwave','outrun','retrowave'],
+    'Retro & Vintage': ['retro','vintage','80s','1980s','70s','1970s','90s','1990s','60s','1960s','50s','1950s','polaroid','vhs','crt','mid-century','midcentury'],
+  },
+  // 4. PHOTOGRAPHY & CAMERA (includes Zapier's Photography list)
+  Photo: {
+    'Lens': ['14mm','24mm','35mm','50mm','85mm','105mm','135mm','200mm','telephoto','telephoto lens','wide-angle lens','prime lens','macro lens','fisheye','fish-eye','tilt-shift','tilt shift','anamorphic lens','f/1.2','f/1.4','f/1.8','f/2.8','f/8','canon','nikon','sony','leica','fujifilm','hasselblad'],
+    'Shallow depth of field': ['shallow depth of field','depth of field','blurred background','dof'],
+    'Bokeh': ['bokeh','bokeh background'],
+    'Close-up & Macro': ['close-up','closeup','close up','macro','detail shot'],
+    'Extreme close-up': ['extreme close-up','extreme closeup','extreme close up'],
+    'Medium shot & eye level': ['eye-level','eye level','medium close-up','medium close up','medium shot','mid shot','waist-up','waist up'],
+    'Wide shot': ['wide shot','wide angle','wide-angle','panoramic','panorama','establishing shot','vista','ultra wide','full body','full-body','long shot'],
+    'Aerial & Top-down': ['aerial','drone','top-down','top down','overhead','flat lay','flatlay','satellite'],
+    'Bird\'s-eye view': ['bird\'s eye','birds eye','bird\'s-eye','birds-eye','bird’s eye','bird’s-eye'],
+    'Worm\'s-eye view': ['worm\'s eye','worms eye','worm\'s-eye','worms-eye','worm’s eye','worm’s-eye','from below'],
+    'Low angle': ['low angle','low-angle','heroic angle'],
+    'High angle': ['high angle','high-angle'],
+    'Dutch angle': ['dutch angle','dutch tilt','canted angle'],
+    'High key': ['high key','high-key'],
+    'Low key': ['low key','low-key'],
+    'Low shutter speed': ['low shutter speed','slow shutter','slow shutter speed','motion blur'],
+    'Long exposure': ['long exposure','long-exposure','light trails'],
+    'Silhouette': ['silhouette','silhouetted','silhouettes'],
+    'Black and white': ['black and white','black-and-white','b&w'],
+    'Film grain': ['film grain','grainy','35mm film','kodak','portra','ektachrome','cinestill','analog film','analogue film'],
+    'Candid portrait': ['candid','candid portrait','candid shot','street photography','snapshot','documentary'],
+  },
+  // 5. LIGHTING & ATMOSPHERE (includes Zapier's Lighting list)
+  Lighting: {
+    'Natural lighting': ['natural light','natural lighting','daylight','window light'],
+    'Overcast daylight': ['overcast','overcast daylight','cloudy day','diffused daylight','diffuse light'],
+    'Soft lighting': ['soft light','soft lighting','soft glow','diffused light'],
+    'Light and shadow': ['light and shadow','light and shadows','dappled light','play of light'],
+    'Volumetric lighting': ['volumetric','volumetric lighting','volumetric light','through fog','light through fog'],
+    'God rays': ['god rays','crepuscular rays','sunbeams','sun rays','light rays'],
+    'Chiaroscuro': ['chiaroscuro'],
+    'Dramatic lighting': ['dramatic lighting','dramatic','rim light','rim lighting','high contrast','spotlight','rembrandt lighting'],
+    'Studio lighting': ['studio lighting','studio light','studio lit'],
+    'Softbox lighting': ['softbox','soft box','softbox lighting'],
+    'Backlighting': ['backlit','backlighting','back lighting','backlight','golden backlight'],
+    'Golden hour': ['golden hour','magic hour','warm light'],
+    'Sunset & Sunrise': ['sunset','sunrise','dusk','dawn'],
+    'Blue hour': ['blue hour'],
+    'Night': ['night','nighttime','midnight','starry','city lights'],
+    'Moonlight': ['moonlight','moonlit','moon light'],
+    'Neon lighting': ['neon lighting','neon light','neon lights','neon'],
+    'Bioluminescent glow': ['bioluminescent','bioluminescence','bioluminescent glow'],
+    'Glow': ['glowing','glow','luminous','radiant'],
+    'Cold clinical light': ['clinical','clinical light','cold light','cold clinical light','fluorescent','fluorescent light','sterile lighting','hospital lighting'],
+    'Candlelight': ['candlelight','candle light','candlelit','candle-lit','candles'],
+    'Street lighting': ['street lighting','street light','street lights','streetlight','streetlights','street lamp','street lamps','streetlamp'],
+    'Fairy lights': ['fairy lights','string lights','twinkle lights','twinkling lights'],
+    'Dark & Moody': ['dark','moody','gloomy','eerie','ominous','melancholy','melancholic','brooding','shadowy','grim','bleak','foreboding'],
+    'Bright & Cheerful': ['bright','cheerful','happy','playful','whimsical','cute','joyful','sunny'],
+    'Soft & Serene': ['soft','serene','calm','peaceful','tranquil','dreamy','ethereal','gentle','cozy','cosy'],
+    'Fog & Mist': ['misty','mist','foggy','fog','hazy','haze','smoky','smoke'],
     'Weather & Seasons': ['rain','rainy','snow','snowy','storm','stormy','autumn','fall','winter','spring','summer','thunder','lightning'],
-    'Monochrome': ['black and white','b&w','monochrome','monochromatic','greyscale','grayscale','sepia','duotone'],
   },
-  Shot: {
-    'Close-up & Macro': ['close-up','closeup','close up','macro','extreme close-up','detail shot','portrait shot','headshot'],
-    'Wide & Panoramic': ['wide shot','wide angle','wide-angle','panoramic','panorama','establishing shot','vista','ultra wide','fisheye','full body','full-body'],
-    'Aerial & Top-down': ['aerial','drone','bird\'s eye','birds eye','top-down','top down','overhead','flat lay','flatlay','satellite'],
-    'Low Angle': ['low angle','low-angle','worm\'s eye','from below','heroic angle'],
-    'Depth of Field': ['bokeh','shallow depth of field','depth of field','tilt-shift','tilt shift','blurred background'],
-    'Symmetry & Centered': ['symmetry','symmetrical','centered','centred','front view','orthographic'],
+  // 6. COLOUR & MATERIAL (includes Zapier's Colour and Material lists)
+  Color: {
+    'Muted palette': ['muted','muted palette','muted colors','muted colours','muted tones','desaturated','washed out','faded colors','faded colours'],
+    'Vibrant': ['vibrant','vivid','vivid colors','vivid colours','saturated','colorful','colourful'],
+    'Pastels': ['pastel','pastels','pastel colors','pastel colours'],
+    'Warm tones': ['warm tones','warm tone','warm colors','warm colours','warm palette'],
+    'Cool tones': ['cool tones','cool tone','cool colors','cool colours','cold tones','cool palette'],
+    'Analogous colours': ['analogous','analogous colors','analogous colours','analogous palette','analogous warm tones'],
+    'Complementary colours': ['complementary colors','complementary colours','teal and orange'],
+    'Earth tones': ['earth tones','earth tone','earthy tones','earthy palette'],
+    'Jewel tones': ['jewel tones','jewel tone','jewel-toned'],
+    'Specific colours': ['saffron yellow','forest green','peacock blue','burnt orange','mustard yellow','navy blue','crimson red','emerald green','dusty rose','sage green'],
+    'Hex codes': [],   // detected separately (#1a2b3c)
+    'Monochrome': ['monochrome','monochromatic','duotone'],
+    'Monochromatic blues': ['monochromatic blue','monochromatic blues','shades of blue','all blue'],
+    'Earthy reds and oranges': ['earthy reds','reds and oranges','red and orange tones'],
+    'Neon graffiti': ['neon graffiti'],
+    'Autumn leaves': ['autumn leaves','autumn colors','autumn colours','fall foliage','fall colors','fall colours'],
+    'Deep sea blues': ['deep sea blue','deep sea blues','deep ocean blue','deep-sea blue'],
+    'Grayscale': ['grayscale','greyscale'],
+    'Sepia': ['sepia','sepia tone','sepia-toned'],
+    'Primary colours': ['primary colors','primary colours'],
+    'Rainbow spectrum': ['rainbow','rainbow colors','rainbow colours','spectrum','prismatic','iridescent'],
+    'Metallics': ['metallic','metallics','gold and silver','gold leaf'],
+    'Translucent gradients': ['translucent','gradient','gradients','translucent gradient','translucent gradients','frosted'],
+    'Impasto': ['impasto','thick paint','palette knife','heavy texture'],
+    'Carved lines': ['carved lines','carved','engraved lines','etched lines','incised'],
+    'Porcelain': ['porcelain','celadon','blue and white porcelain','fine china'],
+    'Ceramic': ['ceramic','ceramics','terracotta','glazed clay','clay'],
+    'Glass': ['glass','made of glass','stained glass','blown glass','glass sculpture'],
+    'Crystals': ['crystal','crystals','crystalline','made of crystals','gemstone','gemstones'],
+    'Metal': ['made of metal','metal sculpture','brushed steel','chrome','polished steel','wrought iron','brass','copper'],
+    'Wood': ['wooden','made of wood','carved wood','wood carving','woodgrain','wood grain'],
+    'Plastic': ['plastic','made of plastic','plastic toy'],
+    'Candy': ['candy','made of candy','candies','lollipop','lollipops','gummy','gummies','sweets'],
+    'Bubbles': ['bubble','bubbles','bubble wrap','soap bubble','soap bubbles'],
+    'Light': ['made of light','made of white light','formed from light','sculpted from light','light sculpture'],
+    'Water': ['made of water','water sculpture','liquid water','formed from water'],
+    'Sand': ['made of sand','sand sculpture','sandcastle','sand castle'],
+    'Rain': ['made of rain','formed from rain','raindrop sculpture'],
+  },
+  // 7. COMPOSITION, TEXT & RATIO
+  Composition: {
+    'Negative space': ['negative space','empty space','copy space','simple background','plain background','clean background'],
+    'Rule of thirds': ['rule of thirds'],
+    'Leading lines': ['leading lines','leading line'],
+    'Symmetry & Centred': ['symmetry','symmetrical','centered','centred','front view','orthographic'],
+    'Isometric cutaway': ['isometric cutaway','cutaway','cross-section','cross section','exploded view'],
+    'Isometric': ['isometric'],
+    'Layered depth': ['foreground','background layers','layered','depth layers'],
+    'Framing': ['framed by','frame within a frame','natural frame','vignette'],
+    'Quoted text': [],      // detected separately: "EXACT TEXT"
+    'Exclusions': ['no text','no words','no letters','no watermark','no watermarks','no logo','no logos','no people','no humans','without text','text-free','negative prompt','--no'],
+    // aspect ratios (16:9, 1:1, 2:3 …) are added automatically from the prompt
+  },
+  // ======== MUSIC PROMPTS — seven groups, applied only to prompts detected as music ========
+  Genre: {
+    'Pop': ['pop','synth-pop','synthpop','dance pop','indie pop','electropop','k-pop','kpop','j-pop','city pop'],
+    'Hip-Hop / Boom Bap / Trap': ['hip hop','hip-hop','boom bap','boom-bap','trap','drill','rap','lo-fi hip hop','lofi hip hop','chillhop'],
+    'Rock / Post-Punk / Shoegaze': ['rock','post-punk','post punk','shoegaze','punk','grunge','indie rock','alt rock','alternative rock','garage rock','psych rock','classic rock','emo'],
+    'Metal / Djent / Thrash': ['metal','djent','thrash','thrash metal','death metal','black metal','doom metal','metalcore','heavy metal','nu metal'],
+    'EDM / House / Synthwave': ['edm','progressive house','house','deep house','techno','trance','synthwave','outrun','dubstep','drum and bass','dnb','electro','electronic','future bass','uk garage','chillwave','idm','breakbeat','hardstyle'],
+    'R&B & Soul / Quiet Storm': ['r&b','rnb','soul','neo-soul','neo soul','quiet storm','motown','funk','gospel','disco'],
+    'Jazz / Gypsy Jazz': ['jazz','gypsy jazz','manouche','bebop','swing','big band','smooth jazz','cool jazz','jazz fusion','bossa nova'],
+    'Country / Bluegrass': ['country','bluegrass','americana','honky tonk','outlaw country'],
+    'Folk': ['folk','indie folk','folk rock','singer-songwriter','celtic','sea shanty'],
+    'Classical': ['classical','orchestral','symphony','symphonic','baroque','chamber music','string quartet','sonata','concerto','opera','neoclassical','film score','cinematic score'],
+    'Latin / Reggaeton': ['latin','reggaeton','salsa','bachata','cumbia','merengue','latin pop','dembow'],
+    'Reggae': ['reggae','dub','dancehall','ska','roots reggae'],
+    'Blues': ['blues','delta blues','chicago blues','blues rock'],
+    'World & Regional': ['afrobeats','afrobeat','amapiano','highlife','flamenco','bollywood','bhangra','fado','tango','qawwali','gamelan','klezmer','samba','balkan','arabic','middle eastern','k-pop'],
+    'Ambient & Lo-fi': ['ambient','lo-fi','lofi','downtempo','new age','drone','soundscape'],
+    'Chiptune & Game music': ['chiptune','8-bit music','8-bit','video game music','vgm','game soundtrack'],
+  },
+  Tempo: {
+    // exact BPM (e.g. "92 BPM") and a speed band are added automatically from the prompt
+    'Largo (40–60 BPM)': ['largo','larghetto','grave'],
+    'Adagio (66–76 BPM)': ['adagio'],
+    'Andante (76–108 BPM)': ['andante','andantino'],
+    'Moderato (108–120 BPM)': ['moderato'],
+    'Allegro (120–168 BPM)': ['allegro','allegretto'],
+    'Presto (168–200 BPM)': ['presto','prestissimo','vivace'],
+    'Swing / Shuffle': ['swing feel','swung','shuffle','shuffle beat'],
+    'Half-time': ['half-time','half time','halftime'],
+    'Four on the floor': ['four on the floor','four-on-the-floor'],
+    'Syncopated': ['syncopated','syncopation','polyrhythm','polyrhythmic','off-beat','offbeat'],
+    'Odd time': ['5/4','7/8','odd time','odd meter','6/8','3/4 time','waltz'],
+  },
+  Vibe: {
+    'Joy': ['joy','joyful','happy','cheerful','euphoric','celebratory','playful'],
+    'Sadness': ['sad','sadness','sorrow','heartbreak','heartbroken','grief','mournful','tearful'],
+    'Calmness': ['calm','calming','peaceful','relaxing','serene','tranquil','chill','mellow','soothing'],
+    'Nostalgia': ['nostalgia','nostalgic','wistful','memories','throwback'],
+    'Mystery': ['mystery','mysterious','enigmatic','eerie','haunting','cryptic'],
+    'Triumph': ['triumph','triumphant','victorious','heroic','epic','victory'],
+    'Melancholy': ['melancholy','melancholic','somber','sombre','moody','pensive'],
+    'Romantic': ['romantic','romance','love song','sensual','tender','longing'],
+    'High tension': ['tension','tense','high tension','suspense','suspenseful','urgent','intense','aggressive','frantic'],
+    'Bittersweet': ['bittersweet'],
+    'Uplifting': ['uplifting','inspiring','inspirational','hopeful','anthemic','feel-good','feel good','empowering'],
+    'Dark': ['dark','ominous','menacing','brooding','sinister','gloomy','foreboding'],
+    'Intimate': ['intimate','close-mic','close mic','bedroom','vulnerable','confessional'],
+    'Dreamy': ['dreamy','hazy','floaty','dreamlike'],
+  },
+  Instrument: {
+    'Piano': ['piano','grand piano','upright piano','electric piano','rhodes','wurlitzer','keys'],
+    'Synths': ['synth','synths','synthesizer','analog synth','analogue synth','modular','modular synth','moog','juno','pads','arpeggio','arpeggiated','arp'],
+    'Strings': ['strings','string section','violin','violins','viola','cello','cellos','double bass','orchestra'],
+    'Brass': ['brass','brass section','trumpet','trumpets','trombone','french horn','horns','tuba'],
+    'Woodwinds': ['saxophone','sax','flute','clarinet','oboe','bassoon','woodwinds'],
+    'Guitar': ['guitar','guitars','acoustic guitar','acoustic guitars','electric guitar','distorted guitar','distorted guitars','fingerpicked','nylon guitar','slide guitar','pedal steel'],
+    'Bass': ['bass','bassline','bass line','upright bass','sub bass','sub-bass','808 bass','slap bass','fretless'],
+    'Drums & 808s': ['drums','drum','drum break','drum breaks','dusty drum breaks','breakbeat','breaks','808','808s','tr-808','909','tr-909','hi-hats','hi-hat','snare','kick','drum machine'],
+    'Percussion': ['percussion','congas','bongos','cajon','shaker','tambourine','timpani','marimba','vibraphone','glockenspiel'],
+    'Banjo / Fiddle / Folk': ['banjo','fiddle','mandolin','harmonica','accordion','ukulele','dobro'],
+    'World instruments': ['oud','tabla','sitar','koto','shamisen','erhu','kalimba','djembe','bouzouki','duduk','steel drum','steelpan','didgeridoo','balalaika'],
+    'Organ': ['organ','hammond','church organ','b3'],
+    'Samples & FX': ['sample','samples','sampled','tape hiss','foley','field recording','risers','sweeps','chopped'],
+  },
+  Vocals: {
+    'Sultry': ['sultry','[sultry]','smoky vocals','silky'],
+    'Breathy': ['breathy','[breathy]','airy vocals'],
+    'Falsetto': ['falsetto','[falsetto]','head voice'],
+    'Gritty': ['gritty','[gritty]','growl','growled','growling'],
+    'Ethereal': ['ethereal','[ethereal]','angelic'],
+    'Powerful': ['powerful','[powerful]','belting','belted','soaring vocals','big vocals'],
+    'Whispered': ['whispered','[whispered]','whisper','whispering'],
+    'Raspy': ['raspy','[raspy]','husky'],
+    'Staccato': ['staccato','[staccato]','choppy'],
+    'Legato': ['legato','[legato]','smooth vocals'],
+    'Choir': ['choir','choral','gospel choir','chant','chanting'],
+    'Spoken word': ['spoken word','spoken-word','narration','monologue'],
+    'Rap flow': ['rap','rapping','rapped','rap flow','flow','bars','double-time','triplet flow'],
+    'Female vocals': ['female vocal','female vocals','female singer','female voice','woman singing'],
+    'Male vocals': ['male vocal','male vocals','male singer','male voice','man singing'],
+    'Harmonies': ['harmonies','harmony','harmonized','harmonised','backing vocals','ad-libs','adlibs','call and response'],
+    'No vocals': ['no vocals','without vocals','instrumental only','instrumental track','vocal-free'],
+  },
+  Structure: {
+    'Intro': ['[intro]','intro'],
+    'Verse': ['[verse]','verse','verses'],
+    'Pre-Chorus': ['[pre-chorus]','pre-chorus','prechorus'],
+    'Chorus': ['[chorus]','chorus','hook','[hook]'],
+    'Bridge': ['[bridge]','bridge'],
+    'Build': ['[build]','[build-up]','build-up','buildup','build up'],
+    'Drop': ['[drop]','the drop','beat drop','bass drop','drop'],
+    'Breakdown': ['[breakdown]','breakdown'],
+    'Guitar Solo': ['[guitar solo]','guitar solo','[solo]','solo'],
+    'Instrumental': ['[instrumental]','instrumental break','instrumental section'],
+    'Outro': ['[outro]','outro'],
+    'Fade Out': ['[fade out]','[fade-out]','fade out','fade-out','fadeout'],
+  },
+  Mix: {
+    'Wide dynamic range': ['dynamic_range:wide','[dynamic_range:wide]','wide dynamic range','dynamic range'],
+    'Clean master': ['clean_master','[clean_master]','clean master','clean mix','polished','pristine','radio-ready','radio ready'],
+    'Warm analog': ['warm_analog','[warm_analog]','warm analog','warm analogue','analog warmth','tape saturation','reel-to-reel','cassette'],
+    'Crisp digital': ['crisp_digital','[crisp_digital]','crisp digital','crisp','hi-fi','hifi'],
+    'Lo-fi texture': ['lo-fi_texture','[lo-fi_texture]','lo-fi texture','lofi texture','bitcrushed','bitcrush','degraded'],
+    'Spatial / wide stereo': ['spatial_wide','[spatial_wide]','spatial wide','wide stereo','stereo width','spatial','binaural','immersive'],
+    'Reverb & hall': ['reverb','hall reverb','concert hall','cathedral reverb','plate reverb','spring reverb','echo','delay','cavernous'],
+    'Vinyl crackle': ['vinyl crackle','[lo-fi vinyl crackle]','lo-fi vinyl crackle','vinyl','record crackle','vinyl noise'],
   },
   Platform: {
     'Midjourney': ['--ar','--v','--style','--stylize','--niji','--chaos','--q','--sref','--cref','--weird','--tile','::'],
-    'Stable Diffusion': ['negative prompt','cfg','steps:','sampler','lora','<lora','masterpiece, best quality','best quality','((','embedding:'],
+    'Stable Diffusion': ['cfg','steps:','sampler','lora','<lora','masterpiece, best quality','best quality','((','embedding:'],
     'Suno / Udio': ['suno','udio','[verse]','[chorus]','[intro]','[outro]','[bridge]','[instrumental]','[pre-chorus]','[hook]'],
     'ElevenLabs Music': ['elevenlabs','eleven labs','eleven music'],
   },
@@ -221,7 +474,7 @@ const RULES = {
 // Pre-compile regexes once
 const COMPILED = {};
 for (const f in RULES) {
-  COMPILED[f] = Object.entries(RULES[f]).map(([cat, kws]) => {
+  COMPILED[f] = Object.entries(RULES[f]).filter(([, kws]) => kws.length).map(([cat, kws]) => {
     const parts = kws.map(k => {
       const e = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const startW = /^\w/.test(k) ? '\\b' : '';
@@ -235,17 +488,67 @@ for (const f in RULES) {
 function suggest(text) {
   const out = [];
   for (const f in COMPILED) for (const [cat, re] of COMPILED[f]) if (re.test(text)) out.push(f + ':' + cat);
-  // Music: genre words alone ("jazz", "punk") shouldn't tag an image prompt like "a jazz musician, 35mm photo"
-  const mi = out.indexOf('Subject:Music');
-  if (mi > -1) {
-    const strongMusic = /\b(bpm|vocals?|songs?|lyrics|melody|instrumental|chorus|verse|beats?|tempo|bassline|music)\b|\[(verse|chorus|intro|outro|bridge|hook|pre-chorus|instrumental)\]/i;
-    const imageStyle = out.some(c => c.startsWith('Style:') && !/Surreal|Minimal/.test(c));
-    if (imageStyle && !strongMusic.test(text)) out.splice(mi, 1);
+  // ---- Is this a music prompt? ----
+  const strongMusic = /\b(bpm|vocals?|songs?|lyrics|melody|instrumental|chorus|verse|beats?|tempo|bassline|music|largo|adagio|andante|moderato|allegro|presto)\b|\[(intro|verse|pre-chorus|chorus|bridge|build|build-up|drop|breakdown|guitar solo|solo|instrumental|outro|fade out|fade-out|hook|sultry|breathy|falsetto|gritty|ethereal|powerful|whispered|raspy|staccato|legato|dynamic_range:\w+|clean_master|warm_analog|crisp_digital|lo-fi_texture|spatial_wide|lo-fi vinyl crackle)\]/i;
+  const imageSignal = out.some(c => /^(Medium|Photo):/.test(c));
+  const isMusic = strongMusic.test(text) || (out.includes('Subject:Music') && !imageSignal);
+  let res;
+  if (isMusic) {
+    // music prompt: keep Music + music groups + platform; drop image groups and other subjects ("singer" ≠ portrait)
+    res = out.filter(c => { const f = splitCat(c)[0]; return MUSIC_FACETS.includes(f) || f === 'Platform'; });
+    res.unshift('Subject:Music');
+    const bpms = [...text.matchAll(/\b(\d{2,3})\s*-?\s*bpm\b/gi)].map(m => +m[1]).filter(n => n >= 30 && n <= 300);
+    for (const b of new Set(bpms)) {
+      res.push('Tempo:' + b + ' BPM');
+      res.push('Tempo:' + (b < 80 ? 'Slow (under 80 BPM)' : b < 110 ? 'Mid-tempo (80–109 BPM)' : b < 140 ? 'Upbeat (110–139 BPM)' : 'Fast (140+ BPM)'));
+    }
+  } else {
+    res = out.filter(c => !MUSIC_FACETS.includes(splitCat(c)[0]) && c !== 'Subject:Music');
+    if (/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/i.test(text)) res.push('Color:Hex codes');
+    if (/"[^"\n]{1,80}"|“[^”\n]{1,80}”/.test(text)) res.push('Composition:Quoted text');
+    // Aspect ratio: anything after --ar / --aspect, or a common ratio written on its own (16:9, 1:1, 2:3 …)
+    const COMMON = new Set(['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','21:9','9:21','2:1','1:2','5:7','7:5','3:1','1:3']);
+    const ratios = new Set();
+    for (const m of text.matchAll(/--(?:ar|aspect)\s+(\d+)\s*:\s*(\d+)/gi)) ratios.add(`${+m[1]}:${+m[2]}`);
+    for (const m of text.matchAll(/(?<![\d:])(\d{1,2})\s*:\s*(\d{1,2})(?![\d:]|\s*(?:am|pm)\b)/gi)) {
+      const r = `${+m[1]}:${+m[2]}`; if (COMMON.has(r)) ratios.add(r);
+    }
+    for (const r of ratios) res.push('Composition:' + r);
+    // "medium close-up" / "extreme close-up" shouldn't also count as plain Close-up; same for "bioluminescent glow"
+    const drop = (cat, stripRe, kwRe) => { const i = res.indexOf(cat); if (i > -1 && !kwRe.test(text.replace(stripRe, ''))) res.splice(i, 1); };
+    drop('Photo:Close-up & Macro', /(extreme|medium)\s+close[- ]?up/gi, /\bclose[- ]?up\b|\bcloseup\b|\bmacro\b|\bdetail shot\b/i);
+    drop('Lighting:Glow', /bioluminescent\s+glow|soft\s+glow/gi, /\bglow(ing)?\b|\bluminous\b|\bradiant\b/i);
   }
-  const ar = text.match(/--(?:ar|aspect)\s+(\d+\s*:\s*\d+)/i);
-  if (ar) out.push('Aspect:' + ar[1].replace(/\s/g, ''));
+  out.length = 0; out.push(...res);
   if (!out.some(c => c.startsWith('Subject:'))) out.push('Subject:Uncategorized');
   return out;
+}
+
+// Old category names (before the seven-group layout) → where they live now
+const LEGACY = {
+  'Style:Photorealistic':'Medium:Photograph','Style:Cinematic':'Medium:Cinematic still','Style:Anime & Manga':'Medium:Anime & Manga',
+  'Style:Illustration & Cartoon':'Medium:Illustration & Cartoon','Style:Painting':'Medium:Painting','Style:Drawing & Print':'Medium:Drawing & Sketch',
+  'Style:3D & CGI':'Medium:3D render','Style:Pixel & Retro':'Medium:Pixel art','Style:Concept & Digital Art':'Medium:Digital painting',
+  'Style:Surreal & Dreamlike':'Movement:Surrealism','Style:Minimal & Graphic':'Movement:Minimalism',
+  'Mood:Golden Hour & Sunset':'Lighting:Golden hour','Mood:Night':'Lighting:Night','Mood:Dark & Moody':'Lighting:Dark & Moody',
+  'Mood:Bright & Cheerful':'Lighting:Bright & Cheerful','Mood:Neon & Glow':'Lighting:Glow','Mood:Dramatic Lighting':'Lighting:Dramatic lighting',
+  'Mood:Soft & Serene':'Lighting:Soft & Serene','Mood:Weather & Seasons':'Lighting:Weather & Seasons','Mood:Monochrome':'Color:Monochrome',
+  'Shot:Close-up & Macro':'Photo:Close-up & Macro','Shot:Wide & Panoramic':'Photo:Wide shot','Shot:Aerial & Top-down':'Photo:Aerial & Top-down',
+  'Shot:Depth of Field':'Photo:Shallow depth of field','Shot:Symmetry & Centered':'Composition:Symmetry & Centred','Shot:Low Angle':'Photo:Low angle',
+};
+function migrateCats(cats) {
+  const out = new Set();
+  for (const c of cats) {
+    const [f, v] = splitCat(c);
+    if (LEGACY[c]) out.add(LEGACY[c]);
+    else if (f === 'Aspect') out.add('Composition:' + v);
+    else if (FACETS.includes(f)) out.add(c);
+    else { // a value that moved between groups (e.g. Material:Glass → Color:Glass)
+      const nf = FACETS.find(F => RULES[F] && Object.prototype.hasOwnProperty.call(RULES[F], v));
+      out.add(nf ? nf + ':' + v : c);
+    }
+  }
+  return [...out];
 }
 
 function makeTitle(text) {
@@ -617,16 +920,25 @@ function openEditor(it) {
       <button class="btn teal" id="eSave">Save</button>
     </div>`);
 
+  const openSecs = new Set(FACETS.filter(f => [...draft.cats].some(c => c.startsWith(f + ':'))));
   const drawCats = () => {
     const html = [];
-    for (const f of FACETS.filter(f => f !== 'Tag')) {
-      let opts = f === 'Aspect' ? [...new Set(items.flatMap(i => i.cats).filter(c => c.startsWith('Aspect:')).concat([...draft.cats].filter(c => c.startsWith('Aspect:'))))]
-        : Object.keys(RULES[f] || {}).map(v => f + ':' + v);
-      if (f === 'Subject') opts.push('Subject:Uncategorized');
+    const musicMode = draft.cats.has('Subject:Music');
+    const shown = ['Subject', ...(musicMode ? MUSIC_FACETS : IMAGE_FACETS), 'Platform'];
+    for (const f of shown) {
+      // every built-in option, plus any extra values already used (ratios like 16:9, older names)
+      const opts = [...new Set([
+        ...Object.keys(RULES[f] || {}).map(v => f + ':' + v),
+        ...(f === 'Subject' ? ['Subject:Uncategorized'] : []),
+        ...items.flatMap(i => i.cats), ...draft.cats
+      ].filter(c => c.startsWith(f + ':')))];
       if (!opts.length) continue;
-      html.push(`<h3>${FACET_LABEL[f]}</h3><div class="chips">${opts.map(c => chipHTML(c, draft.cats.has(c) ? '' : 'off', 'button')).join('')}</div>`);
+      const on = opts.filter(c => draft.cats.has(c)).length;
+      html.push(`<details data-f="${f}" ${openSecs.has(f) ? 'open' : ''}><summary style="cursor:pointer;margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--dim)">${FACET_LABEL[f]} <span style="color:var(--f-${f})">${on ? '· ' + on + ' selected' : ''}</span></summary>
+        <div class="chips">${opts.map(c => chipHTML(c, draft.cats.has(c) ? '' : 'off', 'button')).join('')}</div></details>`);
     }
     el.querySelector('#eCats').innerHTML = html.join('');
+    el.querySelectorAll('#eCats details').forEach(d => d.addEventListener('toggle', () => d.open ? openSecs.add(d.dataset.f) : openSecs.delete(d.dataset.f)));
     el.querySelectorAll('#eCats button.chip').forEach(b => b.addEventListener('click', () => {
       const c = b.dataset.cat; draft.cats.has(c) ? draft.cats.delete(c) : draft.cats.add(c); drawCats();
     }));
@@ -748,7 +1060,7 @@ $('importPick').addEventListener('change', async () => {
       have.add(norm(p.text));
       recs.push({
         id: uid(), text: p.text, title: p.title || makeTitle(p.text),
-        cats: Array.isArray(p.cats) ? p.cats : suggest(p.text), tags: Array.isArray(p.tags) ? p.tags : [],
+        cats: Array.isArray(p.cats) ? migrateCats(p.cats) : suggest(p.text), tags: Array.isArray(p.tags) ? p.tags : [],
         notes: p.notes || '', image: p.image ? await dataURLToBlob(p.image) : null,
         fav: !!p.fav, created: p.created || Date.now(), updated: Date.now(), copies: p.copies || 0, lastCopied: p.lastCopied || 0
       });
@@ -885,7 +1197,7 @@ async function buildPdf(list, opts, progress) {
     const buckets = new Map(order.map(s => [s, []]));
     for (const it of list) {
       const subs = it.cats.filter(c => c.startsWith('Subject:')).map(c => splitCat(c)[1]);
-      const first = order.find(s => subs.includes(s)) || 'Uncategorized'; // each prompt appears once only
+      const first = subs.includes('Music') ? 'Music' : order.find(s => subs.includes(s)) || 'Uncategorized'; // each prompt appears once only
       buckets.get(first).push(it);
     }
     sections = order.filter(s => buckets.get(s).length).map(s => ({ title: s, items: buckets.get(s) }));
@@ -1019,6 +1331,9 @@ async function mergeExistingDupes() {
   try {
     db = await openDB();
     items = await dbAll();
+    // Move categories saved under the old layout into the seven groups
+    const moved = items.filter(it => { const m = migrateCats(it.cats); const ch = m.length !== it.cats.length || m.some((c, i) => c !== it.cats[i]); if (ch) it.cats = m; return ch; });
+    if (moved.length) { await dbPut(moved); setTimeout(() => toast(`Updated categories on ${moved.length} prompt${moved.length > 1 ? 's' : ''}`), 600); }
     await mergeExistingDupes();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   } catch (e) {

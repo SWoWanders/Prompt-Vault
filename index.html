@@ -152,7 +152,7 @@
 </div>
 
 <input type="file" id="imgPick" accept="image/*" class="hide">
-<input type="file" id="importPick" accept=".json,application/json" class="hide">
+<input type="file" id="importPick" accept=".json,application/json" multiple class="hide">
 <div id="toast"></div>
 <div id="modalRoot"></div>
 
@@ -773,12 +773,20 @@ $('clearFilters').addEventListener('click', () => {
 
 function allCats(it) { return [...it.cats, ...it.tags.map(t => 'Tag:' + t)]; }
 
+// Search text is built once per prompt and reused (big vaults stay fast)
+const hayCache = new WeakMap();
+function hayOf(it) {
+  const sig = it.text.length + '|' + it.updated + '|' + it.cats.length + '|' + it.tags.length + '|' + (it.notes || '').length;
+  let h = hayCache.get(it);
+  if (!h || h.sig !== sig) { h = { sig, hay: norm(it.text + ' ' + it.tags.join(' ') + ' ' + (it.notes || '') + ' ' + it.cats.join(' ')) }; hayCache.set(it, h); }
+  return h.hay;
+}
+let qWords = [];
 function matches(it, ignoreFacet) {
   if (favOnly && !it.fav) return false;
-  const q = norm($('q').value);
-  if (q) {
-    const hay = norm(it.text + ' ' + it.tags.join(' ') + ' ' + (it.notes || '') + ' ' + it.cats.join(' '));
-    if (!q.split(' ').every(w => hay.includes(w))) return false;
+  if (qWords.length) {
+    const hay = hayOf(it);
+    if (!qWords.every(w => hay.includes(w))) return false;
   }
   // OR within facet, AND across facets
   const byFacet = {};
@@ -816,7 +824,10 @@ function currentList(all = false) {
     s === 'az' ? a.text.localeCompare(b.text) : b.created - a.created);
 }
 
+const PAGE = 60;
+let shownList = [], shownCount = 0, pageObserver = null;
 function renderLib() {
+  const qn = norm($('q').value); qWords = qn ? qn.split(' ') : [];
   $('libCount').textContent = items.length ? `(${items.length})` : '';
   renderFilters();
   if (!$('filters').classList.contains('hide')) $('filterToggle').textContent = 'Filters ▴';
@@ -835,10 +846,18 @@ function renderLib() {
   }
   if (!list.length) { $('list').innerHTML = `<div class="empty">No prompts match. Try clearing filters.</div>`; return; }
 
-  $('list').innerHTML = list.map(it => {
-    const t = thumb(it);
-    return `<div class="card" data-id="${it.id}">
-      ${t ? `<img class="thumb" src="${t}" alt="">` : ''}
+  shownList = list; shownCount = 0;
+  $('list').innerHTML = '<div id="moreSentinel" style="height:1px"></div>';
+  if (pageObserver) pageObserver.disconnect();
+  pageObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) appendCards(); }, { rootMargin: '800px' });
+  appendCards();
+  pageObserver.observe($('moreSentinel'));
+}
+
+function cardHTML(it) {
+  const t = thumb(it);
+  return `<div class="card" data-id="${it.id}">
+      ${t ? `<img class="thumb" src="${t}" alt="" loading="lazy">` : ''}
       <div class="body">
         <div class="text">${esc(it.text)}</div>
         ${it.notes ? `<div class="notes">${esc(it.notes)}</div>` : ''}
@@ -851,19 +870,32 @@ function renderLib() {
         </div>
       </div>
     </div>`;
-  }).join('');
+}
 
-  $('list').querySelectorAll('.card').forEach(card => {
-    const it = items.find(i => i.id === card.dataset.id);
+// Draw the next batch of cards when the user scrolls near the bottom
+function appendCards() {
+  if (shownCount >= shownList.length) return;
+  const batch = shownList.slice(shownCount, shownCount + PAGE);
+  shownCount += batch.length;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = batch.map(cardHTML).join('');
+  const byId = new Map(batch.map(it => [it.id, it]));
+  tmp.querySelectorAll('.card').forEach(card => {
+    const it = byId.get(card.dataset.id);
     card.querySelector('.text').addEventListener('click', () => card.classList.toggle('open'));
     card.querySelector('.copybtn').addEventListener('click', e => copyPrompt(it, e.currentTarget));
-    card.querySelector('.star').addEventListener('click', async () => {
-      it.fav = !it.fav; await dbPut(it); renderLib(); toast(it.fav ? 'Added to favourites ★' : 'Removed from favourites');
+    card.querySelector('.star').addEventListener('click', async e => {
+      it.fav = !it.fav; await dbPut(it);
+      e.currentTarget.classList.toggle('on', it.fav); e.currentTarget.textContent = it.fav ? '★' : '☆';
+      if (favOnly) renderLib();
+      toast(it.fav ? 'Added to favourites ★' : 'Removed from favourites');
     });
     card.querySelector('.editBtn').addEventListener('click', () => openEditor(it));
     const img = card.querySelector('.thumb');
     if (img) img.addEventListener('click', () => openImage(it));
   });
+  const sentinel = $('moreSentinel');
+  while (tmp.firstChild) $('list').insertBefore(tmp.firstChild, sentinel);
 }
 
 async function copyPrompt(it, btn) {
@@ -1001,7 +1033,7 @@ $('menuBtn').addEventListener('click', () => {
     <h2>Vault tools</h2>
     <div class="menu">
       <button class="btn" id="mExport">⬇ Export backup (.json, includes images)</button>
-      <button class="btn" id="mImport">⬆ Import backup (.json — merges, skips duplicates)</button>
+      <button class="btn" id="mImport">⬆ Import backup (.json — pick one or several files; skips duplicates)</button>
       <button class="btn" id="mPdf">📑 Export as PDF (with example images)</button>
       <button class="btn" id="mText">📄 Export all prompts as text (.txt)</button>
       <button class="btn" id="mRecat">↻ Add new suggestions to all prompts</button>
@@ -1016,12 +1048,18 @@ $('menuBtn').addEventListener('click', () => {
   });
 
   el.querySelector('#mExport').addEventListener('click', async () => {
-    toast('Preparing backup…');
-    const out = [];
-    for (const it of items) out.push({ ...it, image: it.image ? await blobToDataURL(it.image) : null });
-    download(new Blob([JSON.stringify({ app: 'prompt-vault', version: 1, exported: new Date().toISOString(), prompts: out }, null, 1)], { type: 'application/json' }),
-      `prompt-vault-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast(`Backup downloaded (${items.length} prompts)`);
+    // Big vaults are split into parts of 1,000 so each file stays small enough for a phone to open
+    const PART = 1000, all = items.slice().sort((a, b) => a.created - b.created);
+    const parts = Math.max(1, Math.ceil(all.length / PART)), day = new Date().toISOString().slice(0, 10);
+    for (let pi = 0; pi < parts; pi++) {
+      toast(parts > 1 ? `Preparing backup part ${pi + 1} of ${parts}…` : 'Preparing backup…');
+      const out = [];
+      for (const it of all.slice(pi * PART, (pi + 1) * PART)) out.push({ ...it, image: it.image ? await blobToDataURL(it.image) : null });
+      download(new Blob([JSON.stringify({ app: 'prompt-vault', version: 1, exported: new Date().toISOString(), part: pi + 1, parts, prompts: out })], { type: 'application/json' }),
+        parts > 1 ? `prompt-vault-backup-${day}-part${pi + 1}of${parts}.json` : `prompt-vault-backup-${day}.json`);
+      await new Promise(r => setTimeout(r, 900));
+    }
+    toast(`Backup downloaded — ${items.length} prompts${parts > 1 ? ` in ${parts} files (import them all together to restore)` : ''}`);
   });
   el.querySelector('#mImport').addEventListener('click', () => { $('importPick').value = ''; $('importPick').click(); close(); });
   el.querySelector('#mPdf').addEventListener('click', () => { close(); openPdfDialog(); });
@@ -1048,26 +1086,35 @@ $('menuBtn').addEventListener('click', () => {
 });
 
 $('importPick').addEventListener('change', async () => {
-  const f = $('importPick').files[0]; if (!f) return;
-  try {
-    const data = JSON.parse(await f.text());
-    const arr = Array.isArray(data) ? data : data.prompts;
-    if (!Array.isArray(arr)) throw new Error('Not a Prompt Vault backup');
-    const have = new Set(items.map(i => norm(i.text)));
-    const recs = [];
-    for (const p of arr) {
-      if (!p || !p.text || have.has(norm(p.text))) continue;
-      have.add(norm(p.text));
-      recs.push({
-        id: uid(), text: p.text, title: p.title || makeTitle(p.text),
-        cats: Array.isArray(p.cats) ? migrateCats(p.cats) : suggest(p.text), tags: Array.isArray(p.tags) ? p.tags : [],
-        notes: p.notes || '', image: p.image ? await dataURLToBlob(p.image) : null,
-        fav: !!p.fav, created: p.created || Date.now(), updated: Date.now(), copies: p.copies || 0, lastCopied: p.lastCopied || 0
-      });
-    }
-    await dbPut(recs); items.push(...recs); renderLib();
-    toast(`Imported ${recs.length} new prompt(s)${arr.length - recs.length ? `, skipped ${arr.length - recs.length} duplicate(s)` : ''}`);
-  } catch (e) { toast('Import failed: ' + e.message); }
+  const files = [...$('importPick').files]; if (!files.length) return;
+  const have = new Set(items.map(i => norm(i.text)));
+  let added = 0, skipped = 0, failed = 0;
+  for (let fi = 0; fi < files.length; fi++) {
+    const tag = files.length > 1 ? `File ${fi + 1} of ${files.length}: ` : '';
+    try {
+      toast(`${tag}reading ${files[fi].name}…`);
+      const data = JSON.parse(await files[fi].text());
+      const arr = Array.isArray(data) ? data : data.prompts;
+      if (!Array.isArray(arr)) throw new Error('not a Prompt Vault backup');
+      let recs = [];
+      const flush = async () => { if (!recs.length) return; await dbPut(recs); items.push(...recs); added += recs.length; recs = []; };
+      for (let k = 0; k < arr.length; k++) {
+        const p = arr[k];
+        if (!p || !p.text || have.has(norm(p.text))) { skipped++; continue; }
+        have.add(norm(p.text));
+        recs.push({
+          id: uid(), text: p.text, title: p.title || makeTitle(p.text),
+          cats: Array.isArray(p.cats) ? migrateCats(p.cats) : suggest(p.text), tags: Array.isArray(p.tags) ? p.tags : [],
+          notes: p.notes || '', image: p.image ? await dataURLToBlob(p.image) : null,
+          fav: !!p.fav, created: p.created || Date.now(), updated: Date.now(), copies: p.copies || 0, lastCopied: p.lastCopied || 0
+        });
+        if (recs.length >= 200) { await flush(); toast(`${tag}imported ${k + 1} of ${arr.length}…`); }
+      }
+      await flush();
+    } catch (e) { failed++; toast(`${tag}import failed — ${e.message}`); await new Promise(r => setTimeout(r, 1500)); }
+  }
+  renderLib();
+  toast(`Imported ${added} new prompt${added === 1 ? '' : 's'}${skipped ? ` · skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''}${failed ? ` · ${failed} file(s) failed` : ''}`);
 });
 
 // ================= PDF EXPORT (built-in writer — no libraries, no services) =================

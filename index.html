@@ -65,6 +65,13 @@
   .card .text{white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
   .card.open .text{-webkit-line-clamp:unset;display:block}
   .card .notes{font-size:13px;color:var(--dim);margin-top:4px;font-style:italic}
+  .lyr{margin-top:8px;border:1px solid var(--line);border-radius:10px;background:#0e0c12}
+  .lyr summary{cursor:pointer;padding:7px 10px;font-size:13px;color:var(--f-Music);font-weight:600}
+  .lyr .song{padding:6px 10px 10px;border-top:1px solid var(--line)}
+  .lyr .song b{font-size:13px}
+  .lyr pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 system-ui,sans-serif;margin:6px 0;max-height:260px;overflow:auto;color:var(--text)}
+  .lyrEd{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px}
+  .lyrEd textarea{min-height:90px;margin-top:6px}
   .card .chips{margin:8px 0}
   .card .acts{display:flex;gap:6px;align-items:center}
   .star{background:none;border:none;font-size:22px;color:var(--dim);padding:2px 6px}
@@ -780,9 +787,9 @@ function allCats(it) { return [...it.cats, ...it.tags.map(t => 'Tag:' + t)]; }
 // Search text is built once per prompt and reused (big vaults stay fast)
 const hayCache = new WeakMap();
 function hayOf(it) {
-  const sig = it.text.length + '|' + it.updated + '|' + it.cats.length + '|' + it.tags.length + '|' + (it.notes || '').length;
+  const sig = it.text.length + '|' + it.updated + '|' + it.cats.length + '|' + it.tags.length + '|' + (it.notes || '').length + '|' + (it.lyrics || []).length;
   let h = hayCache.get(it);
-  if (!h || h.sig !== sig) { h = { sig, hay: norm(it.text + ' ' + it.tags.join(' ') + ' ' + (it.notes || '') + ' ' + it.cats.join(' ')) }; hayCache.set(it, h); }
+  if (!h || h.sig !== sig) { h = { sig, hay: norm(it.text + ' ' + it.tags.join(' ') + ' ' + (it.notes || '') + ' ' + it.cats.join(' ') + ' ' + (it.lyrics || []).map(l => (l.title || '') + ' ' + l.text).join(' ')) }; hayCache.set(it, h); }
   return h.hay;
 }
 let qWords = [];
@@ -865,6 +872,8 @@ function cardHTML(it) {
       <div class="body">
         <div class="text">${esc(it.text)}</div>
         ${it.notes ? `<div class="notes">${esc(it.notes)}</div>` : ''}
+        ${it.lyrics && it.lyrics.length ? `<details class="lyr"><summary>♪ Associated lyrics (${it.lyrics.length})</summary>${it.lyrics.map((l, i) =>
+          `<div class="song"><div class="row"><b class="grow">${esc(l.title || 'Untitled')}</b><button class="btn icon lyrCopy" data-i="${i}">⧉ Copy</button></div><pre>${esc(l.text)}</pre></div>`).join('')}</details>` : ''}
         <div class="chips">${sortCats(it.cats).filter(c => c !== 'Subject:Uncategorized').map(c => chipHTML(c)).join('')}${it.tags.map(x => chipHTML('Tag:' + x)).join('')}</div>
         <div class="acts">
           <button class="btn primary copybtn">⧉ Copy</button>
@@ -895,11 +904,24 @@ function appendCards() {
       toast(it.fav ? 'Added to favourites ★' : 'Removed from favourites');
     });
     card.querySelector('.editBtn').addEventListener('click', () => openEditor(it));
+    card.querySelectorAll('.lyrCopy').forEach(b => b.addEventListener('click', () => copyText(it.lyrics[+b.dataset.i].text, b, 'Lyrics copied to clipboard')));
     const img = card.querySelector('.thumb');
     if (img) img.addEventListener('click', () => openImage(it));
   });
   const sentinel = $('moreSentinel');
   while (tmp.firstChild) $('list').insertBefore(tmp.firstChild, sentinel);
+}
+
+async function copyText(text, btn, msg) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch {} ta.remove();
+  }
+  if (!ok) return toast('Copy failed — select the text and copy manually');
+  const old = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(() => { btn.textContent = old; }, 1400);
+  toast(msg);
 }
 
 async function copyPrompt(it, btn) {
@@ -936,13 +958,16 @@ function openImage(it) {
 }
 
 function openEditor(it) {
-  const draft = { cats: new Set(it.cats), tags: [...it.tags], image: it.image, imgURL: it.image ? thumb(it) : null, removeImg: false };
+  const draft = { lyrics: (it.lyrics || []).map(l => ({ ...l })), cats: new Set(it.cats), tags: [...it.tags], image: it.image, imgURL: it.image ? thumb(it) : null, removeImg: false };
   const { el, close } = modal(`
     <h2>Edit prompt</h2>
     <textarea id="eText">${esc(it.text)}</textarea>
     <h3>Notes</h3>
     <input type="text" id="eNotes" value="${esc(it.notes || '')}" placeholder="e.g. works best with --v 6, used for album art">
     <div id="eCats"></div>
+    <h3>Associated lyrics</h3>
+    <div id="eLyr"></div>
+    <button class="btn" id="eLyrAdd">＋ Add lyrics</button>
     <h3>My tags</h3>
     <div class="chips" id="eTags"></div>
     <input type="text" id="eTagIn" placeholder="Add tags (comma separated), press Enter" style="margin-top:6px">
@@ -996,7 +1021,21 @@ function openEditor(it) {
     const d = r.querySelector('#eImgDel');
     if (d) d.addEventListener('click', () => { draft.image = null; draft.imgURL = null; draft.removeImg = true; drawImg(); toast('Image will be removed'); });
   };
-  drawCats(); drawTags(); drawImg();
+  const drawLyr = () => {
+    const box = el.querySelector('#eLyr');
+    box.innerHTML = draft.lyrics.length ? draft.lyrics.map((l, i) => `<div class="lyrEd" data-i="${i}">
+      <div class="row"><input type="text" class="grow lyrT" value="${esc(l.title || '')}" placeholder="Song title" style="flex:1;min-width:0">
+      <button class="btn danger icon lyrDel">✕</button></div>
+      <textarea class="lyrX" placeholder="Lyrics">${esc(l.text)}</textarea></div>`).join('') : '<div class="dim" style="margin-bottom:8px">No lyrics attached</div>';
+    box.querySelectorAll('.lyrEd').forEach(d => {
+      const l = draft.lyrics[+d.dataset.i];
+      d.querySelector('.lyrT').addEventListener('input', e => { l.title = e.target.value; });
+      d.querySelector('.lyrX').addEventListener('input', e => { l.text = e.target.value; });
+      d.querySelector('.lyrDel').addEventListener('click', () => { draft.lyrics.splice(+d.dataset.i, 1); drawLyr(); toast('Lyrics removed'); });
+    });
+  };
+  el.querySelector('#eLyrAdd').addEventListener('click', () => { draft.lyrics.push({ title: '', text: '' }); drawLyr(); toast('Lyrics box added'); });
+  drawCats(); drawTags(); drawImg(); drawLyr();
 
   const tin = el.querySelector('#eTagIn');
   tin.addEventListener('keydown', e => {
@@ -1023,7 +1062,8 @@ function openEditor(it) {
     const pendingTag = tin.value.split(',').map(s => s.trim()).filter(Boolean);
     Object.assign(it, {
       text, title: makeTitle(text), notes: el.querySelector('#eNotes').value.trim(),
-      cats: [...draft.cats], tags: [...new Set([...draft.tags, ...pendingTag])], updated: Date.now()
+      cats: [...draft.cats], tags: [...new Set([...draft.tags, ...pendingTag])], updated: Date.now(),
+      lyrics: draft.lyrics.map(l => ({ title: (l.title || '').trim(), text: (l.text || '').trim() })).filter(l => l.text)
     });
     if (draft.image !== it.image || draft.removeImg) { dropThumb(it.id); it.image = draft.image; }
     try { await dbPut(it); close(); renderLib(); toast('Saved ✓'); }
@@ -1091,8 +1131,17 @@ $('menuBtn').addEventListener('click', () => {
 
 $('importPick').addEventListener('change', async () => {
   const files = [...$('importPick').files]; if (!files.length) return;
-  const have = new Set(items.map(i => norm(i.text)));
-  let added = 0, skipped = 0, failed = 0;
+  const have = new Map(items.map(i => [norm(i.text), i]));
+  let added = 0, skipped = 0, failed = 0, lyrMerged = 0;
+  const touched = new Set();
+  const mergeLyrics = (target, incoming) => {
+    if (!Array.isArray(incoming) || !incoming.length) return 0;
+    target.lyrics = target.lyrics || [];
+    const seen = new Set(target.lyrics.map(l => norm(l.text)));
+    let n = 0;
+    for (const l of incoming) if (l && l.text && !seen.has(norm(l.text))) { seen.add(norm(l.text)); target.lyrics.push({ title: l.title || '', text: l.text }); n++; }
+    return n;
+  };
   for (let fi = 0; fi < files.length; fi++) {
     const tag = files.length > 1 ? `File ${fi + 1} of ${files.length}: ` : '';
     try {
@@ -1104,21 +1153,26 @@ $('importPick').addEventListener('change', async () => {
       const flush = async () => { if (!recs.length) return; await dbPut(recs); items.push(...recs); added += recs.length; recs = []; };
       for (let k = 0; k < arr.length; k++) {
         const p = arr[k];
-        if (!p || !p.text || have.has(norm(p.text))) { skipped++; continue; }
-        have.add(norm(p.text));
-        recs.push({
+        if (!p || !p.text) { skipped++; continue; }
+        const dup = have.get(norm(p.text));
+        if (dup) { skipped++; const n = mergeLyrics(dup, p.lyrics); if (n) { lyrMerged += n; dup.updated = Date.now(); if (items.includes(dup)) touched.add(dup); } continue; }
+        const rec = {
           id: uid(), text: p.text, title: p.title || makeTitle(p.text),
           cats: Array.isArray(p.cats) ? migrateCats(p.cats) : suggest(p.text), tags: Array.isArray(p.tags) ? p.tags : [],
           notes: p.notes || '', image: p.image ? await dataURLToBlob(p.image) : null,
-          fav: !!p.fav, created: p.created || Date.now(), updated: Date.now(), copies: p.copies || 0, lastCopied: p.lastCopied || 0
-        });
+          fav: !!p.fav, created: p.created || Date.now(), updated: Date.now(), copies: p.copies || 0, lastCopied: p.lastCopied || 0,
+          lyrics: []
+        };
+        mergeLyrics(rec, p.lyrics);
+        have.set(norm(p.text), rec); recs.push(rec);
         if (recs.length >= 200) { await flush(); toast(`${tag}imported ${k + 1} of ${arr.length}…`); }
       }
       await flush();
     } catch (e) { failed++; toast(`${tag}import failed — ${e.message}`); await new Promise(r => setTimeout(r, 1500)); }
   }
+  if (touched.size) await dbPut([...touched]);
   renderLib();
-  toast(`Imported ${added} new prompt${added === 1 ? '' : 's'}${skipped ? ` · skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''}${failed ? ` · ${failed} file(s) failed` : ''}`);
+  toast(`Imported ${added} new prompt${added === 1 ? '' : 's'}${skipped ? ` · skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''}${lyrMerged ? ` · added ${lyrMerged} lyric set${lyrMerged === 1 ? '' : 's'} to existing prompts` : ''}${failed ? ` · ${failed} file(s) failed` : ''}`);
 });
 
 // ================= PDF EXPORT (built-in writer — no libraries, no services) =================
@@ -1137,6 +1191,7 @@ function openPdfDialog() {
     <h3>Options</h3>
     <label class="chk"><input type="checkbox" id="pImg" checked> Include example images (${withImg} prompt${withImg === 1 ? ' has' : 's have'} one)</label>
     <label class="chk" style="margin-top:6px"><input type="checkbox" id="pMeta" checked> Include categories, tags &amp; notes</label>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" id="pLyr"> Include associated lyrics (${items.filter(i => i.lyrics && i.lyrics.length).length} prompt${items.filter(i => i.lyrics && i.lyrics.length).length === 1 ? ' has' : 's have'} them)</label>
     <h3>Paper size</h3>
     <select id="pPaper"><option value="letter">Letter (8.5 × 11 in)</option><option value="a4">A4</option></select>
     <div class="row" style="margin-top:16px;justify-content:flex-end">
@@ -1150,6 +1205,7 @@ function openPdfDialog() {
       group: el.querySelector('input[name=pOrder]:checked').value === 'group',
       images: el.querySelector('#pImg').checked,
       meta: el.querySelector('#pMeta').checked,
+      lyrics: el.querySelector('#pLyr').checked,
       paper: el.querySelector('#pPaper').value
     };
     const list = scope === 'view' ? view : currentList(true);
@@ -1281,6 +1337,11 @@ async function buildPdf(list, opts, progress) {
         if (it.tags.length) for (const ln of wrap('Tags: ' + it.tags.join(', '), 'B', 8.5, tw)) L.push(['B', 8.5, 11.5, '#6a5a85', ln]);
         if (it.notes) for (const ln of wrap('Note: ' + it.notes, 'I', 9, tw)) L.push(['I', 9, 12.5, '#555555', ln]);
       }
+      if (opts.lyrics && it.lyrics && it.lyrics.length) for (const l of it.lyrics) {
+        L.push(null);
+        for (const ln of wrap('Lyrics' + (l.title ? ' — ' + l.title : ''), 'B', 9, tw)) L.push(['B', 9, 12.5, '#b0306a', ln]);
+        for (const ln of wrap(l.text, 'R', 9, tw)) L.push(['R', 9, 12, '#333333', ln]);
+      }
       const textH = L.reduce((a, l) => a + (l ? l[2] : 5), 0);
       const blockH = Math.max(ih, textH) + 18;
 
@@ -1367,6 +1428,7 @@ async function mergeExistingDupes() {
     keep.copies = (keep.copies || 0) + (it.copies || 0);
     keep.lastCopied = Math.max(keep.lastCopied || 0, it.lastCopied || 0);
     if (!keep.notes && it.notes) keep.notes = it.notes;
+    if (it.lyrics && it.lyrics.length) { const seen = new Set((keep.lyrics || []).map(l => norm(l.text))); keep.lyrics = [...(keep.lyrics || []), ...it.lyrics.filter(l => !seen.has(norm(l.text)))]; }
     if (!keep.image && it.image) keep.image = it.image;
     remove.push(it);
   }

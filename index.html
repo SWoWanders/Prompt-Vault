@@ -176,6 +176,7 @@ const RULES = {
     'Horror': ['horror','creepy','monster','zombie','ghost','haunted','skull','skeleton','demon','eldritch','lovecraftian','abomination','blood','vampire'],
     'Objects & Products': ['product','bottle','perfume','sneaker','sneakers','watch','still life','jewelry','ring','packaging','mockup','logo','poster','lamp','chair','furniture','toy','book cover','vase'],
     'Abstract & Patterns': ['abstract','pattern','fractal','geometric','texture','seamless','tessellation','kaleidoscope','shapes','gradient','swirl','mandala','wallpaper'],
+    'Music': ['music','song','songs','music track','instrumental','bpm','tempo','beat','beats','vocals','vocal','vocalist','singer','chorus','verse','[verse]','[chorus]','[intro]','[outro]','[bridge]','lyrics','melody','melodic','harmony','riff','bassline','bass line','drum loop','808','synth','synths','synthesizer','sampled','key of','major key','minor key','genre','lo-fi','lofi','hip hop','hip-hop','trap','house music','techno','edm','dubstep','drum and bass','jazz','blues','funk','soul','r&b','reggae','folk','country music','indie rock','rock song','punk','metal','ambient music','orchestral','soundtrack','score','chiptune','chillwave','acoustic','ballad','anthem','duet','a cappella','mixing','mastered','reverb','groove'],
   },
   Style: {
     'Photorealistic': ['photo','photograph','photography','photorealistic','realistic','hyperrealistic','hyper-realistic','35mm','50mm','85mm','dslr','canon','nikon','sony','leica','fujifilm','kodak','portra','f/1.4','f/1.8','f/2.8','bokeh','raw photo','8k','4k','film grain','shot on'],
@@ -212,6 +213,8 @@ const RULES = {
   Platform: {
     'Midjourney': ['--ar','--v','--style','--stylize','--niji','--chaos','--q','--sref','--cref','--weird','--tile','::'],
     'Stable Diffusion': ['negative prompt','cfg','steps:','sampler','lora','<lora','masterpiece, best quality','best quality','((','embedding:'],
+    'Suno / Udio': ['suno','udio','[verse]','[chorus]','[intro]','[outro]','[bridge]','[instrumental]','[pre-chorus]','[hook]'],
+    'ElevenLabs Music': ['elevenlabs','eleven labs','eleven music'],
   },
 };
 
@@ -232,6 +235,13 @@ for (const f in RULES) {
 function suggest(text) {
   const out = [];
   for (const f in COMPILED) for (const [cat, re] of COMPILED[f]) if (re.test(text)) out.push(f + ':' + cat);
+  // Music: genre words alone ("jazz", "punk") shouldn't tag an image prompt like "a jazz musician, 35mm photo"
+  const mi = out.indexOf('Subject:Music');
+  if (mi > -1) {
+    const strongMusic = /\b(bpm|vocals?|songs?|lyrics|melody|instrumental|chorus|verse|beats?|tempo|bassline|music)\b|\[(verse|chorus|intro|outro|bridge|hook|pre-chorus|instrumental)\]/i;
+    const imageStyle = out.some(c => c.startsWith('Style:') && !/Surreal|Minimal/.test(c));
+    if (imageStyle && !strongMusic.test(text)) out.splice(mi, 1);
+  }
   const ar = text.match(/--(?:ar|aspect)\s+(\d+\s*:\s*\d+)/i);
   if (ar) out.push('Aspect:' + ar[1].replace(/\s/g, ''));
   if (!out.some(c => c.startsWith('Subject:'))) out.push('Subject:Uncategorized');

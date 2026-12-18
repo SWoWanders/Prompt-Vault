@@ -493,7 +493,7 @@ for (const f in RULES) {
   });
 }
 
-function suggest(text) {
+function suggest(text, hint = {}) {
   const out = [];
   for (const f in COMPILED) for (const [cat, re] of COMPILED[f]) if (re.test(text)) out.push(f + ':' + cat);
   // ---- Is this a music prompt? ----
@@ -501,8 +501,14 @@ function suggest(text) {
   const musicTags = /\[(intro|verse|pre-chorus|chorus|bridge|build|build-up|drop|breakdown|guitar solo|solo|instrumental|outro|fade out|fade-out|hook|sultry|breathy|falsetto|gritty|ethereal|powerful|whispered|raspy|staccato|legato|dynamic_range:\w+|clean_master|warm_analog|crisp_digital|lo-fi_texture|spatial_wide|lo-fi vinyl crackle)\]|\b\d{2,3}\s*-?\s*bpm\b|\b(largo|adagio|andante|moderato|allegro|presto)\b/i;
   // Softer music words ("song", "melody", "vocals") only count when nothing says it's an image prompt
   const softMusic = /\b(bpm|vocals?|songs?|lyrics|melody|instrumental|chorus|verse|beats?|tempo|bassline|music)\b/i;
-  const imageSignal = out.some(c => /^(Medium|Photo|Movement):/.test(c)) || /\bPlatform:(Midjourney|Stable Diffusion)\b/.test(out.join(' ')) || /--(ar|v|s|style|stylize|niji|chaos|sref|cref|q|no)\b/i.test(text);
-  const isMusic = musicTags.test(text) || (!imageSignal && (softMusic.test(text) || out.includes('Subject:Music')));
+  const imageParams = /\bPlatform:(Midjourney|Stable Diffusion)\b/.test(out.join(' ')) || /--(ar|v|s|style|stylize|niji|chaos|sref|cref|q|no)\b/i.test(text);
+  const imageSignal = imageParams || out.some(c => /^(Medium|Photo):/.test(c));
+  // how many different kinds of music detail (genre, instruments, vocals, tempo…) the prompt mentions
+  const musicKinds = new Set(out.map(c => splitCat(c)[0]).filter(f => MUSIC_FACETS.includes(f))).size;
+  const isMusic = hint.music === true || (hint.music !== false && (
+    musicTags.test(text) ||
+    (!imageParams && (musicKinds >= 3 || (musicKinds >= 2 && !imageSignal))) ||
+    (!imageSignal && (softMusic.test(text) || out.includes('Subject:Music')))));
   let res;
   if (isMusic) {
     // music prompt: keep Music + music groups + platform; drop image groups and other subjects ("singer" ≠ portrait)
@@ -1046,7 +1052,7 @@ function openEditor(it) {
   });
   el.querySelector('#eSuggest').addEventListener('click', () => {
     const before = draft.cats.size;
-    for (const c of suggest(el.querySelector('#eText').value)) draft.cats.add(c);
+    for (const c of suggest(el.querySelector('#eText').value, draft.cats.has('Subject:Music') ? { music: true } : {})) draft.cats.add(c);
     drawCats(); toast(draft.cats.size > before ? `Added ${draft.cats.size - before} suggestion(s)` : 'No new suggestions');
   });
   el.querySelector('#eCancel').addEventListener('click', () => { close(); toast('Changes discarded'); });
@@ -1115,7 +1121,7 @@ $('menuBtn').addEventListener('click', () => {
     let added = 0;
     for (const it of items) {
       const s = new Set(it.cats); const n = s.size;
-      for (const c of suggest(it.text)) s.add(c);
+      for (const c of suggest(it.text, it.cats.includes('Subject:Music') ? { music: true } : {})) s.add(c);
       if (s.size > n && s.has('Subject:Uncategorized') && [...s].filter(c => c.startsWith('Subject:')).length > 1) s.delete('Subject:Uncategorized');
       added += Math.max(0, s.size - n); it.cats = [...s];
     }
@@ -1149,6 +1155,7 @@ $('importPick').addEventListener('change', async () => {
       const data = JSON.parse(await files[fi].text());
       const arr = Array.isArray(data) ? data : data.prompts;
       if (!Array.isArray(arr)) throw new Error('not a Prompt Vault backup');
+      const musicFile = !Array.isArray(data) && /^(suno|udio|music)$/i.test(data.source || '');
       let recs = [];
       const flush = async () => { if (!recs.length) return; await dbPut(recs); items.push(...recs); added += recs.length; recs = []; };
       for (let k = 0; k < arr.length; k++) {
@@ -1158,7 +1165,7 @@ $('importPick').addEventListener('change', async () => {
         if (dup) { skipped++; const n = mergeLyrics(dup, p.lyrics); if (n) { lyrMerged += n; dup.updated = Date.now(); if (items.includes(dup)) touched.add(dup); } continue; }
         const rec = {
           id: uid(), text: p.text, title: p.title || makeTitle(p.text),
-          cats: Array.isArray(p.cats) ? migrateCats(p.cats) : suggest(p.text), tags: Array.isArray(p.tags) ? p.tags : [],
+          cats: Array.isArray(p.cats) ? migrateCats(p.cats) : suggest(p.text, (musicFile || p.type === 'music') ? { music: true } : {}), tags: Array.isArray(p.tags) ? p.tags : [],
           notes: p.notes || '', image: p.image ? await dataURLToBlob(p.image) : null,
           fav: !!p.fav, created: p.created || Date.now(), updated: Date.now(), copies: p.copies || 0, lastCopied: p.lastCopied || 0,
           lyrics: []
